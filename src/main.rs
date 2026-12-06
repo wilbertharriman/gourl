@@ -1,17 +1,23 @@
-use axum::{Router, routing::get};
 use std::net::SocketAddr;
+
+use axum::Router;
+use axum::routing;
+use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() {
-    let app = Router::new().route("/", get(root));
+    let app = Router::new().route("/", routing::get(root));
     let addr = SocketAddr::from(([127, 0, 0, 1], 18080));
-    println!("Listening on http://{}", addr);
+    println!("Listening on http://{addr}");
 
-    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    let listener = TcpListener::bind(addr)
+        .await
+        .expect("failed to bind TCP listener on localhost");
+    axum::serve(listener, app)
+        .await
+        .expect("HTTP server terminated unexpectedly");
 }
 
 async fn root() -> &'static str {
     "Hello, World!"
 }
-

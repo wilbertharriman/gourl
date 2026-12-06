@@ -1,6 +1,9 @@
+mod ui;
+
 use std::net::SocketAddr;
 
 use axum::Router;
+use axum::response::Html;
 use axum::routing;
 use tokio::net::TcpListener;
 
@@ -18,6 +21,6 @@ async fn main() {
         .expect("HTTP server terminated unexpectedly");
 }
 
-async fn root() -> &'static str {
-    "Hello, World!"
+async fn root() -> Html<&'static str> {
+    ui::index_page()
 }

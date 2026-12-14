@@ -4,20 +4,28 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing;
+use axum::{Form, Router};
+use serde::Deserialize;
 use tokio::net::TcpListener;
 
 type ShortUrlMap = Arc<HashMap<String, String>>;
+
+#[derive(Debug, Deserialize)]
+struct CreateShortUrlForm {
+    alias: String,
+    url: String,
+}
 
 #[tokio::main]
 async fn main() {
     let short_urls: ShortUrlMap = Arc::new(default_short_urls());
     let app = Router::new()
         .route("/", routing::get(root))
+        .route("/_/create", routing::post(create_short_url))
         .route("/{alias}", routing::get(redirect_alias))
         .with_state(short_urls);
     let addr = SocketAddr::from(([127, 0, 0, 1], 18080));
@@ -51,22 +59,30 @@ async fn root() -> Html<&'static str> {
     ui::index_page()
 }
 
+async fn create_short_url(Form(form): Form<CreateShortUrlForm>) -> Response {
+    println!(
+        "Received form submission: alias={:?}, url={:?}",
+        form.alias, form.url
+    );
+    redirect(StatusCode::SEE_OTHER, "/")
+}
+
 async fn redirect_alias(
     State(short_urls): State<ShortUrlMap>,
     Path(raw_alias): Path<String>,
 ) -> Response {
     let alias = raw_alias.trim().to_ascii_lowercase();
     match short_urls.get(&alias) {
-        Some(target) => found_redirect(&format!("https://{target}")),
-        None => found_redirect("/"),
+        Some(target) => redirect(StatusCode::FOUND, &format!("https://{target}")),
+        None => redirect(StatusCode::FOUND, "/"),
     }
 }
 
-fn found_redirect(location: &str) -> Response {
+fn redirect(status: StatusCode, location: &str) -> Response {
     let location = HeaderValue::from_str(location)
         .expect("redirect location must be a valid HTTP header value");
     (
-        StatusCode::FOUND,
+        status,
         [
             (header::LOCATION, location),
             (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
@@ -113,6 +129,23 @@ mod tests {
         let response = redirect_alias(State(short_urls), Path(String::from("unknown"))).await;
 
         assert_eq!(response.status(), StatusCode::FOUND);
+        assert_eq!(response.headers().get(header::LOCATION).unwrap(), "/");
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+    }
+
+    #[tokio::test]
+    async fn create_short_url_redirects_back_to_index() {
+        let form = CreateShortUrlForm {
+            alias: String::from("gh"),
+            url: String::from("https://github.com"),
+        };
+
+        let response = create_short_url(Form(form)).await;
+
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(response.headers().get(header::LOCATION).unwrap(), "/");
         assert_eq!(
             response.headers().get(header::CACHE_CONTROL).unwrap(),

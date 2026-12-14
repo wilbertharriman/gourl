@@ -212,27 +212,35 @@ mod tests {
 
     #[test]
     fn strip_http_prefix_removes_http_and_https_schemes() {
-        let cases = [
-            ("https://github.com", "github.com"),
-            ("https://www.github.com", "www.github.com"),
-            ("www.example.com/docs", "www.example.com/docs"),
-            ("http://example.com/path?q=1", "example.com/path?q=1"),
-            ("HTTPS://Docs.Google.com", "Docs.Google.com"),
-            ("  http://localhost:8080  ", "localhost:8080"),
-            ("google.com/maps", "google.com/maps"),
-            ("ftp://files.example.com", "ftp://files.example.com"),
-            (
-                "example.com/?next=https://other.com",
-                "example.com/?next=https://other.com",
-            ),
-        ];
-
-        for (input, expected) in cases {
-            assert_eq!(
-                strip_http_prefix(input),
-                expected,
-                "unexpected result for input {input:?}"
-            );
-        }
+        assert_eq!(strip_http_prefix("https://github.com"), "github.com");
+        assert_eq!(
+            strip_http_prefix("https://www.github.com"),
+            "www.github.com"
+        );
+        assert_eq!(
+            strip_http_prefix("www.example.com/docs"),
+            "www.example.com/docs"
+        );
+        assert_eq!(
+            strip_http_prefix("http://example.com/path?q=1"),
+            "example.com/path?q=1"
+        );
+        assert_eq!(
+            strip_http_prefix("HTTPS://Docs.Google.com"),
+            "Docs.Google.com"
+        );
+        assert_eq!(
+            strip_http_prefix("  http://localhost:8080  "),
+            "localhost:8080"
+        );
+        assert_eq!(strip_http_prefix("google.com/maps"), "google.com/maps");
+        assert_eq!(
+            strip_http_prefix("ftp://files.example.com"),
+            "ftp://files.example.com"
+        );
+        assert_eq!(
+            strip_http_prefix("example.com/?next=https://other.com"),
+            "example.com/?next=https://other.com"
+        );
     }
 }

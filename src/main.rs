@@ -42,12 +42,16 @@ async fn root() -> Html<&'static str> {
     ui::index_page()
 }
 
-async fn create_short_url(Form(form): Form<CreateShortUrlForm>) -> Response {
+async fn create_short_url(
+    State(url_store): State<UrlStore>,
+    Form(form): Form<CreateShortUrlForm>,
+) -> Response {
     let url = strip_http_prefix(&form.url);
     println!(
         "Received form submission: alias={:?}, url={:?}",
         form.alias, url
     );
+    url_store.save(&form.alias, url);
     redirect(StatusCode::SEE_OTHER, "/")
 }
 
@@ -128,18 +132,39 @@ mod tests {
 
     #[tokio::test]
     async fn create_short_url_redirects_back_to_index() {
+        let url_store = UrlStore::new();
         let form = CreateShortUrlForm {
             alias: String::from("gh"),
             url: String::from("https://github.com"),
         };
 
-        let response = create_short_url(Form(form)).await;
+        let response = create_short_url(State(url_store), Form(form)).await;
 
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(response.headers().get(header::LOCATION).unwrap(), "/");
         assert_eq!(
             response.headers().get(header::CACHE_CONTROL).unwrap(),
             "no-store"
+        );
+    }
+
+    #[tokio::test]
+    async fn create_short_url_saves_url_in_store() {
+        let url_store = UrlStore::new();
+        let form = CreateShortUrlForm {
+            alias: String::from("gh"),
+            url: String::from("https://github.com"),
+        };
+
+        create_short_url(State(url_store.clone()), Form(form)).await;
+
+        assert_eq!(url_store.resolve("gh").as_deref(), Some("github.com"));
+
+        let redirect_response = redirect_alias(State(url_store), Path(String::from("gh"))).await;
+        assert_eq!(redirect_response.status(), StatusCode::FOUND);
+        assert_eq!(
+            redirect_response.headers().get(header::LOCATION).unwrap(),
+            "https://github.com"
         );
     }
 

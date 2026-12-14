@@ -60,11 +60,23 @@ async fn root() -> Html<&'static str> {
 }
 
 async fn create_short_url(Form(form): Form<CreateShortUrlForm>) -> Response {
+    let url = strip_http_prefix(&form.url);
     println!(
         "Received form submission: alias={:?}, url={:?}",
-        form.alias, form.url
+        form.alias, url
     );
     redirect(StatusCode::SEE_OTHER, "/")
+}
+
+fn strip_http_prefix(url: &str) -> &str {
+    let trimmed = url.trim();
+    if let Some((scheme, rest)) = trimmed.split_once("://")
+        && (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+    {
+        rest
+    } else {
+        trimmed
+    }
 }
 
 async fn redirect_alias(
@@ -151,5 +163,29 @@ mod tests {
             response.headers().get(header::CACHE_CONTROL).unwrap(),
             "no-store"
         );
+    }
+
+    #[test]
+    fn strip_http_prefix_removes_http_and_https_schemes() {
+        let cases = [
+            ("https://github.com", "github.com"),
+            ("http://example.com/path?q=1", "example.com/path?q=1"),
+            ("HTTPS://Docs.Google.com", "Docs.Google.com"),
+            ("  http://localhost:8080  ", "localhost:8080"),
+            ("google.com/maps", "google.com/maps"),
+            ("ftp://files.example.com", "ftp://files.example.com"),
+            (
+                "example.com/?next=https://other.com",
+                "example.com/?next=https://other.com",
+            ),
+        ];
+
+        for (input, expected) in cases {
+            assert_eq!(
+                strip_http_prefix(input),
+                expected,
+                "unexpected result for input {input:?}"
+            );
+        }
     }
 }

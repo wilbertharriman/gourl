@@ -168,10 +168,54 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn create_short_url_saves_and_resolves_www_links() {
+        let url_store = UrlStore::new();
+        let cases = [
+            (
+                "gh_www",
+                "https://www.github.com",
+                "www.github.com",
+                "https://www.github.com",
+            ),
+            (
+                "example_www",
+                "www.example.com/docs",
+                "www.example.com/docs",
+                "https://www.example.com/docs",
+            ),
+        ];
+
+        for (alias, submitted_url, expected_stored, expected_location) in cases {
+            let form = CreateShortUrlForm {
+                alias: String::from(alias),
+                url: String::from(submitted_url),
+            };
+
+            create_short_url(State(url_store.clone()), Form(form)).await;
+
+            assert_eq!(
+                url_store.resolve(alias).as_deref(),
+                Some(expected_stored),
+                "unexpected stored target for {submitted_url:?}"
+            );
+
+            let redirect_response =
+                redirect_alias(State(url_store.clone()), Path(String::from(alias))).await;
+            assert_eq!(redirect_response.status(), StatusCode::FOUND);
+            assert_eq!(
+                redirect_response.headers().get(header::LOCATION).unwrap(),
+                expected_location
+            );
+        }
+    }
+
     #[test]
     fn strip_http_prefix_removes_http_and_https_schemes() {
         let cases = [
             ("https://github.com", "github.com"),
+            ("https://www.github.com", "www.github.com"),
+            ("www.example.com/docs", "www.example.com/docs"),
             ("http://example.com/path?q=1", "example.com/path?q=1"),
             ("HTTPS://Docs.Google.com", "Docs.Google.com"),
             ("  http://localhost:8080  ", "localhost:8080"),

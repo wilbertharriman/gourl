@@ -52,7 +52,7 @@ async fn create_short_url(
         form.alias, url
     );
     url_store.save(&form.alias, url);
-    redirect(StatusCode::SEE_OTHER, "/")
+    redirect(StatusCode::SEE_OTHER, &format!("https://{url}"))
 }
 
 fn strip_http_prefix(url: &str) -> &str {
@@ -131,7 +131,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_short_url_redirects_back_to_index() {
+    async fn create_short_url_redirects_to_target_url() {
         let url_store = UrlStore::new();
         let form = CreateShortUrlForm {
             alias: String::from("gh"),
@@ -141,7 +141,10 @@ mod tests {
         let response = create_short_url(State(url_store), Form(form)).await;
 
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        assert_eq!(response.headers().get(header::LOCATION).unwrap(), "/");
+        assert_eq!(
+            response.headers().get(header::LOCATION).unwrap(),
+            "https://github.com"
+        );
         assert_eq!(
             response.headers().get(header::CACHE_CONTROL).unwrap(),
             "no-store"
@@ -192,7 +195,19 @@ mod tests {
                 url: String::from(submitted_url),
             };
 
-            create_short_url(State(url_store.clone()), Form(form)).await;
+            let create_response = create_short_url(State(url_store.clone()), Form(form)).await;
+            assert_eq!(create_response.status(), StatusCode::SEE_OTHER);
+            assert_eq!(
+                create_response.headers().get(header::LOCATION).unwrap(),
+                expected_location
+            );
+            assert_eq!(
+                create_response
+                    .headers()
+                    .get(header::CACHE_CONTROL)
+                    .unwrap(),
+                "no-store"
+            );
 
             assert_eq!(
                 url_store.resolve(alias).as_deref(),

@@ -46,29 +46,17 @@ async fn create_short_url(
     State(url_store): State<UrlStore>,
     Form(form): Form<CreateShortUrlForm>,
 ) -> Response {
-    let url = strip_http_prefix(&form.url);
+    let url = url_store.save(&form.alias, &form.url);
     println!(
         "Received form submission: alias={:?}, url={:?}",
         form.alias, url
     );
-    url_store.save(&form.alias, url);
-    redirect(StatusCode::SEE_OTHER, &format!("https://{url}"))
-}
-
-fn strip_http_prefix(url: &str) -> &str {
-    let trimmed = url.trim();
-    if let Some((scheme, rest)) = trimmed.split_once("://")
-        && (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-    {
-        rest
-    } else {
-        trimmed
-    }
+    redirect(StatusCode::SEE_OTHER, &url)
 }
 
 async fn redirect_alias(State(url_store): State<UrlStore>, Path(alias): Path<String>) -> Response {
     match url_store.resolve(&alias) {
-        Some(target) => redirect(StatusCode::FOUND, &format!("https://{target}")),
+        Some(target) => redirect(StatusCode::FOUND, &target),
         None => redirect(StatusCode::FOUND, "/"),
     }
 }
@@ -161,7 +149,10 @@ mod tests {
 
         create_short_url(State(url_store.clone()), Form(form)).await;
 
-        assert_eq!(url_store.resolve("gh").as_deref(), Some("github.com"));
+        assert_eq!(
+            url_store.resolve("gh").as_deref(),
+            Some("https://github.com")
+        );
 
         let redirect_response = redirect_alias(State(url_store), Path(String::from("gh"))).await;
         assert_eq!(redirect_response.status(), StatusCode::FOUND);
@@ -172,24 +163,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_short_url_saves_and_resolves_www_links() {
+    async fn create_short_url_preserves_http_and_https_and_defaults_to_http() {
         let url_store = UrlStore::new();
         let cases = [
+            ("gh_www", "https://www.github.com", "https://www.github.com"),
             (
-                "gh_www",
-                "https://www.github.com",
-                "www.github.com",
-                "https://www.github.com",
+                "local_dev",
+                "http://localhost:8080/dashboard",
+                "http://localhost:8080/dashboard",
             ),
             (
                 "example_www",
                 "www.example.com/docs",
-                "www.example.com/docs",
-                "https://www.example.com/docs",
+                "http://www.example.com/docs",
+            ),
+            (
+                "js_scheme",
+                "javascript:alert(1)",
+                "http://javascript:alert(1)",
             ),
         ];
 
-        for (alias, submitted_url, expected_stored, expected_location) in cases {
+        for (alias, submitted_url, expected_url) in cases {
             let form = CreateShortUrlForm {
                 alias: String::from(alias),
                 url: String::from(submitted_url),
@@ -199,7 +194,7 @@ mod tests {
             assert_eq!(create_response.status(), StatusCode::SEE_OTHER);
             assert_eq!(
                 create_response.headers().get(header::LOCATION).unwrap(),
-                expected_location
+                expected_url
             );
             assert_eq!(
                 create_response
@@ -211,7 +206,7 @@ mod tests {
 
             assert_eq!(
                 url_store.resolve(alias).as_deref(),
-                Some(expected_stored),
+                Some(expected_url),
                 "unexpected stored target for {submitted_url:?}"
             );
 
@@ -220,42 +215,8 @@ mod tests {
             assert_eq!(redirect_response.status(), StatusCode::FOUND);
             assert_eq!(
                 redirect_response.headers().get(header::LOCATION).unwrap(),
-                expected_location
+                expected_url
             );
         }
-    }
-
-    #[test]
-    fn strip_http_prefix_removes_http_and_https_schemes() {
-        assert_eq!(strip_http_prefix("https://github.com"), "github.com");
-        assert_eq!(
-            strip_http_prefix("https://www.github.com"),
-            "www.github.com"
-        );
-        assert_eq!(
-            strip_http_prefix("www.example.com/docs"),
-            "www.example.com/docs"
-        );
-        assert_eq!(
-            strip_http_prefix("http://example.com/path?q=1"),
-            "example.com/path?q=1"
-        );
-        assert_eq!(
-            strip_http_prefix("HTTPS://Docs.Google.com"),
-            "Docs.Google.com"
-        );
-        assert_eq!(
-            strip_http_prefix("  http://localhost:8080  "),
-            "localhost:8080"
-        );
-        assert_eq!(strip_http_prefix("google.com/maps"), "google.com/maps");
-        assert_eq!(
-            strip_http_prefix("ftp://files.example.com"),
-            "ftp://files.example.com"
-        );
-        assert_eq!(
-            strip_http_prefix("example.com/?next=https://other.com"),
-            "example.com/?next=https://other.com"
-        );
     }
 }

@@ -1,5 +1,5 @@
+mod storage;
 mod ui;
-mod url_store;
 
 use std::net::SocketAddr;
 
@@ -11,7 +11,7 @@ use axum::{Form, Router};
 use serde::Deserialize;
 use tokio::net::TcpListener;
 
-use crate::url_store::UrlStore;
+use crate::storage::{InMemoryUrlStore, UrlStore};
 
 #[derive(Debug, Deserialize)]
 struct CreateShortUrlForm {
@@ -21,12 +21,8 @@ struct CreateShortUrlForm {
 
 #[tokio::main]
 async fn main() {
-    let url_store = UrlStore::new_with_defaults();
-    let app = Router::new()
-        .route("/", routing::get(root))
-        .route("/_/create", routing::post(create_short_url))
-        .route("/{alias}", routing::get(redirect_alias))
-        .with_state(url_store);
+    let url_store = InMemoryUrlStore::new_with_defaults();
+    let app = build_router(url_store);
     let addr = SocketAddr::from(([127, 0, 0, 1], 18080));
     println!("Listening on http://{addr}");
 
@@ -38,12 +34,23 @@ async fn main() {
         .expect("HTTP server terminated unexpectedly");
 }
 
+fn build_router<S>(url_store: S) -> Router
+where
+    S: UrlStore + Clone + Send + Sync + 'static,
+{
+    Router::new()
+        .route("/", routing::get(root))
+        .route("/_/create", routing::post(create_short_url::<S>))
+        .route("/{alias}", routing::get(redirect_alias::<S>))
+        .with_state(url_store)
+}
+
 async fn root() -> Html<&'static str> {
     ui::index_page()
 }
 
-async fn create_short_url(
-    State(url_store): State<UrlStore>,
+async fn create_short_url<S: UrlStore>(
+    State(url_store): State<S>,
     Form(form): Form<CreateShortUrlForm>,
 ) -> Response {
     let url = url_store.save(&form.alias, &form.url);
@@ -54,7 +61,10 @@ async fn create_short_url(
     redirect(StatusCode::SEE_OTHER, &url)
 }
 
-async fn redirect_alias(State(url_store): State<UrlStore>, Path(alias): Path<String>) -> Response {
+async fn redirect_alias<S: UrlStore>(
+    State(url_store): State<S>,
+    Path(alias): Path<String>,
+) -> Response {
     match url_store.resolve(&alias) {
         Some(target) => redirect(StatusCode::FOUND, &target),
         None => redirect(StatusCode::FOUND, "/"),
@@ -80,7 +90,7 @@ mod tests {
 
     #[tokio::test]
     async fn known_alias_redirects_to_target_url() {
-        let url_store = UrlStore::new_with_defaults();
+        let url_store = InMemoryUrlStore::new_with_defaults();
 
         let cases = [
             ("google", "https://google.com"),
@@ -106,7 +116,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_alias_redirects_to_index_form() {
-        let url_store = UrlStore::new_with_defaults();
+        let url_store = InMemoryUrlStore::new_with_defaults();
 
         let response = redirect_alias(State(url_store), Path(String::from("unknown"))).await;
 
@@ -120,7 +130,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_short_url_redirects_to_target_url() {
-        let url_store = UrlStore::new();
+        let url_store = InMemoryUrlStore::new();
         let form = CreateShortUrlForm {
             alias: String::from("gh"),
             url: String::from("https://github.com"),
@@ -141,7 +151,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_short_url_saves_url_in_store() {
-        let url_store = UrlStore::new();
+        let url_store = InMemoryUrlStore::new();
         let form = CreateShortUrlForm {
             alias: String::from("gh"),
             url: String::from("https://github.com"),
@@ -164,7 +174,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_short_url_preserves_http_and_https_and_defaults_to_http() {
-        let url_store = UrlStore::new();
+        let url_store = InMemoryUrlStore::new();
         let cases = [
             ("gh_www", "https://www.github.com", "https://www.github.com"),
             (

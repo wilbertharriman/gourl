@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 use crate::storage::url_store::{UrlStore, normalize_alias, normalize_target};
 
 /// Thread-safe in-memory store mapping short aliases to target URLs.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct InMemoryUrlStore {
     entries: Arc<RwLock<HashMap<String, String>>>,
 }
@@ -15,9 +15,7 @@ impl InMemoryUrlStore {
     /// Creates an empty store.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            entries: Arc::new(RwLock::new(HashMap::new())),
-        }
+        Self::default()
     }
 }
 
@@ -40,12 +38,6 @@ impl UrlStore for InMemoryUrlStore {
             .expect("URL store lock should not be poisoned");
         entries.insert(normalized_alias, normalized_target.clone());
         normalized_target
-    }
-}
-
-impl Default for InMemoryUrlStore {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

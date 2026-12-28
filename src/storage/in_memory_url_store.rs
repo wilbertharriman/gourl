@@ -19,51 +19,6 @@ impl InMemoryUrlStore {
             entries: Arc::new(RwLock::new(HashMap::new())),
         }
     }
-
-    /// Creates a store pre-populated with built-in shortcut aliases.
-    #[must_use]
-    pub fn new_with_defaults() -> Self {
-        let entries = HashMap::from([
-            (String::from("google"), String::from("https://google.com")),
-            (String::from("yt"), String::from("https://youtube.com")),
-            (
-                String::from("docs"),
-                String::from("https://docs.google.com"),
-            ),
-            (
-                String::from("maps"),
-                String::from("https://google.com/maps"),
-            ),
-            (
-                String::from("finance"),
-                String::from("https://google.com/finance"),
-            ),
-            (
-                String::from("gemini"),
-                String::from("https://gemini.google.com"),
-            ),
-            (
-                String::from("sheets"),
-                String::from("https://sheets.google.com"),
-            ),
-            (
-                String::from("drive"),
-                String::from("https://drive.google.com"),
-            ),
-            (
-                String::from("hackertube"),
-                String::from("https://hackertube.org"),
-            ),
-            (
-                String::from("music"),
-                String::from("https://music.youtube.com"),
-            ),
-            (String::from("mail"), String::from("https://gmail.com")),
-        ]);
-        Self {
-            entries: Arc::new(RwLock::new(entries)),
-        }
-    }
 }
 
 impl UrlStore for InMemoryUrlStore {
@@ -150,21 +105,6 @@ mod tests {
         assert_eq!(
             original.resolve("initial").as_deref(),
             Some("http://updated.example.com")
-        );
-    }
-
-    #[test]
-    fn new_with_defaults_contains_builtin_shortcuts() {
-        let store = InMemoryUrlStore::new_with_defaults();
-
-        assert_eq!(
-            store.resolve("google").as_deref(),
-            Some("https://google.com")
-        );
-        assert_eq!(store.resolve("YT").as_deref(), Some("https://youtube.com"));
-        assert_eq!(
-            store.resolve("maps").as_deref(),
-            Some("https://google.com/maps")
         );
     }
 }

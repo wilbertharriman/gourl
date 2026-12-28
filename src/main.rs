@@ -21,7 +21,7 @@ struct CreateShortUrlForm {
 
 #[tokio::main]
 async fn main() {
-    let url_store = InMemoryUrlStore::new_with_defaults();
+    let url_store = InMemoryUrlStore::new();
     let app = build_router(url_store);
     let addr = SocketAddr::from(([127, 0, 0, 1], 18080));
     println!("Listening on http://{addr}");
@@ -90,7 +90,7 @@ mod tests {
 
     #[tokio::test]
     async fn known_alias_redirects_to_target_url() {
-        let url_store = InMemoryUrlStore::new_with_defaults();
+        let url_store = InMemoryUrlStore::new();
 
         let cases = [
             ("google", "https://google.com"),
@@ -98,6 +98,10 @@ mod tests {
             ("docs", "https://docs.google.com"),
             ("maps", "https://google.com/maps"),
         ];
+
+        for (alias, target_url) in cases {
+            url_store.save(alias, target_url);
+        }
 
         for (alias, expected_location) in cases {
             let response = redirect_alias(State(url_store.clone()), Path(alias.to_owned())).await;
@@ -116,7 +120,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_alias_redirects_to_index_form() {
-        let url_store = InMemoryUrlStore::new_with_defaults();
+        let url_store = InMemoryUrlStore::new();
 
         let response = redirect_alias(State(url_store), Path(String::from("unknown"))).await;
 

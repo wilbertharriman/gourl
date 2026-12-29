@@ -1,17 +1,27 @@
 //! Trait and shared normalization helpers for short URL alias storage.
 
+use std::error::Error;
+
 /// Storage mapping short aliases to target URLs.
 pub trait UrlStore {
+    /// Error type returned when a storage operation fails.
+    type Error: Error;
+
     /// Looks up the target URL for `alias` (case-insensitive, surrounding whitespace ignored).
-    #[must_use]
-    fn resolve(&self, alias: &str) -> Option<String>;
+    ///
+    /// # Errors
+    /// Returns an error if the underlying storage lookup fails.
+    fn resolve(&self, alias: &str) -> Result<Option<String>, Self::Error>;
 
     /// Stores `target` under `alias` (case-insensitive, surrounding whitespace ignored),
     /// replacing any existing mapping, and returns the stored target URL.
     ///
     /// Keeps `http://` and `https://` targets intact (lowercasing the scheme) and prepends
     /// `http://` to all other inputs.
-    fn save(&self, alias: &str, target: &str) -> String;
+    ///
+    /// # Errors
+    /// Returns an error if the underlying storage write fails.
+    fn save(&self, alias: &str, target: &str) -> Result<String, Self::Error>;
 }
 
 pub(super) fn normalize_alias(alias: &str) -> String {

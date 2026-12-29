@@ -53,7 +53,13 @@ async fn create_short_url<S: UrlStore>(
     State(url_store): State<S>,
     Form(form): Form<CreateShortUrlForm>,
 ) -> Response {
-    let url = url_store.save(&form.alias, &form.url);
+    let url = match url_store.save(&form.alias, &form.url) {
+        Ok(url) => url,
+        Err(err) => {
+            eprintln!("Failed to save alias {:?}: {err}", form.alias);
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
     println!(
         "Received form submission: alias={:?}, url={:?}",
         form.alias, url
@@ -65,7 +71,14 @@ async fn redirect_alias<S: UrlStore>(
     State(url_store): State<S>,
     Path(alias): Path<String>,
 ) -> Response {
-    match url_store.resolve(&alias) {
+    let target = match url_store.resolve(&alias) {
+        Ok(target) => target,
+        Err(err) => {
+            eprintln!("Failed to resolve alias {alias:?}: {err}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    match target {
         Some(target) => redirect(StatusCode::FOUND, &target),
         None => redirect(StatusCode::FOUND, "/"),
     }
@@ -86,7 +99,36 @@ fn redirect(status: StatusCode, location: &str) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+    use std::fmt;
+
     use super::*;
+
+    #[derive(Clone, Copy, Debug)]
+    struct MockStoreError;
+
+    impl fmt::Display for MockStoreError {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("simulated store failure")
+        }
+    }
+
+    impl Error for MockStoreError {}
+
+    #[derive(Clone, Debug)]
+    struct FailingUrlStore;
+
+    impl UrlStore for FailingUrlStore {
+        type Error = MockStoreError;
+
+        fn resolve(&self, _alias: &str) -> Result<Option<String>, Self::Error> {
+            Err(MockStoreError)
+        }
+
+        fn save(&self, _alias: &str, _target: &str) -> Result<String, Self::Error> {
+            Err(MockStoreError)
+        }
+    }
 
     #[tokio::test]
     async fn known_alias_redirects_to_target_url() {
@@ -100,7 +142,7 @@ mod tests {
         ];
 
         for (alias, target_url) in cases {
-            url_store.save(alias, target_url);
+            assert_eq!(url_store.save(alias, target_url).as_deref(), Ok(target_url));
         }
 
         for (alias, expected_location) in cases {
@@ -164,7 +206,7 @@ mod tests {
         create_short_url(State(url_store.clone()), Form(form)).await;
 
         assert_eq!(
-            url_store.resolve("gh").as_deref(),
+            url_store.resolve("gh").unwrap().as_deref(),
             Some("https://github.com")
         );
 
@@ -219,7 +261,7 @@ mod tests {
             );
 
             assert_eq!(
-                url_store.resolve(alias).as_deref(),
+                url_store.resolve(alias).unwrap().as_deref(),
                 Some(expected_url),
                 "unexpected stored target for {submitted_url:?}"
             );
@@ -232,5 +274,24 @@ mod tests {
                 expected_url
             );
         }
+    }
+
+    #[tokio::test]
+    async fn redirect_alias_returns_internal_server_error_on_store_failure() {
+        let response = redirect_alias(State(FailingUrlStore), Path(String::from("gh"))).await;
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[tokio::test]
+    async fn create_short_url_returns_internal_server_error_on_store_failure() {
+        let form = CreateShortUrlForm {
+            alias: String::from("gh"),
+            url: String::from("https://github.com"),
+        };
+
+        let response = create_short_url(State(FailingUrlStore), Form(form)).await;
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 }
